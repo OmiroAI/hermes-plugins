@@ -1,14 +1,13 @@
 # Hermes Plugins and Skills
 
-Extensions for Hermes Agent that manage Slack conversations, coordinate with trusted agents and carry context across Telegram session resets. The plugins run automatically on gateway events. The skill gives an agent scripts and instructions for specific operator requests.
-
-Choose components independently. Each targets the Hermes version in the table. No Hermes core patch is required.
+This repository is the source for reusable Hermes plugins, the Slack operations skill and their offline tests. Choose components independently. Keep deployment policy, user identities and credentials in the operator's private environment.
 
 | Component | Hermes version | Purpose |
 |---|---|---|
 | [Slack conversation](plugins/hermi-slack-conversation/) | 1.0.3 | Continuous direct messages, passive applause and Markdown report fallback |
 | [Slack peers](plugins/hermi-slack-peers/) | 1.0.3 | Allowlisted, tool-free coordination between agents in Slack threads |
 | [Slack operations skill](skills/hermi-slack-post/) | 1.0.3 | Authorized history, cross-channel delivery, attachments, reactions and verified cleanup |
+| [Scoped collaborator Drive](plugins/scoped-collaborator-drive/) | 0.23.1 to <0.24 with required admission | Scoped Google Drive access, document edits and media jobs |
 | [Telegram reset handoff](plugins/telegram-session-reset-handoff/) | 0.21.0 | One-time continuity summaries on automatic session resets |
 
 ## What each component does
@@ -28,6 +27,12 @@ The example policy starts disabled. It limits exchanges to four substantive peer
 Use this when an authorized human asks the assistant to work across channels. For example, an operator can request a thread summary from a DM, verify a report uploaded to another channel, or replace the assistant's own obsolete message. The helper checks the destination audience before returning cross-channel history. It refuses to delete a discussion root with replies and checks a replacement before removing an original.
 
 The [skill instructions](skills/hermi-slack-post/SKILL.md) document history, permalinks, attachments, edits, reactions and cleanup. The optional peer notes reader links the skill to the peer plugin. Treat reported outcomes as unverified until checked against their source.
+
+### Scoped collaborator Drive plugin
+
+Use this plugin to let a verified collaborator work with approved Google Drive content. The gateway checks admission before routing a request to a bounded worker. The worker checks file access and destination permissions, supports revision-checked Docs edits and can process media jobs within configured limits.
+
+**Check compatibility before installation.** The manifest targets Hermes 0.23.1 through 0.23.x with the required gateway admission interface. The Slack setup below does not install that interface. Follow the [Drive setup and policy guide](plugins/scoped-collaborator-drive/README.md) and verify denial on missing policy before enabling collaborators.
 
 ### Telegram session reset plugin
 
