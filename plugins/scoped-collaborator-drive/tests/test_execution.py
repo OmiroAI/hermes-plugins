@@ -67,7 +67,7 @@ def test_group_output_and_controls_do_not_expose_source(registry, source, drive,
     source["chat_type"] = "group"
     worker = lambda text, executor, config: "private source text"
     result = handle(frame(source), lambda: registry, {}, tmp_path, lambda: drive, worker)
-    assert result["decision"] == "deny" and "private source text" not in result["reply"]
+    assert result == {"decision": "deny"}
     for kind in ("reaction", "platform_event", "callback"):
         assert handle(frame(source, kind), lambda: registry, {}, tmp_path) == {"decision": "deny"}
 

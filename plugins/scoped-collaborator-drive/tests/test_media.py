@@ -20,18 +20,20 @@ def test_bounded_media_command_and_secret_free_environment(tmp_path, monkeypatch
     def run(command, **kwargs):
         calls.append(command)
         assert kwargs["env"].keys() == {"PATH", "HOME", "LANG", "OMP_NUM_THREADS"}
-        assert kwargs["timeout"] in {60, 600}
+        assert kwargs["timeout"] in {30, 60, 600}
+        from types import SimpleNamespace
+        return SimpleNamespace(stdout='{"format":{"duration":"1"}}')
 
     monkeypatch.setattr("collaborator_drive.media.subprocess.run", run)
-    def capture(command, env):
+    def capture(command, env, timeout_seconds=600):
         assert env.keys() == {"PATH", "HOME", "LANG", "OMP_NUM_THREADS"}
         calls.append(command)
         return json.dumps({"text": "synthetic transcript"})
     monkeypatch.setattr("collaborator_drive.media.capture_transcript", capture)
     result = transcribe(Adapter(), "synthetic-media", ["/operator/transcriber"], max_media_bytes=limit)
     assert result["text"] == "synthetic transcript"
-    assert "file,pipe" in calls[0] and "900" in calls[0]
-    assert calls[1][0] == "/operator/transcriber"
+    assert "file,pipe" in calls[0] and "file,pipe" in calls[1] and "900" in calls[1]
+    assert calls[2][0] == "/operator/transcriber"
 
 
 
@@ -46,3 +48,14 @@ def test_real_transcriber_subprocess_is_bounded():
 def test_invalid_media_budget_stops_before_download(limit):
     with pytest.raises(Uncertain):
         transcribe(None, "synthetic-media", ["/operator/transcriber"], max_media_bytes=limit)
+
+
+@pytest.mark.parametrize('duration',['901','NaN','0'])
+def test_media_is_not_silently_truncated(monkeypatch,duration):
+    from types import SimpleNamespace
+    class Adapter:
+        def download_media(self,target,path,limit):path.write_bytes(b'synthetic')
+    monkeypatch.setattr('collaborator_drive.media.subprocess.run',lambda *a,**k:SimpleNamespace(stdout=json.dumps({'format':{'duration':duration}})))
+    def forbidden(*args):raise AssertionError('Transcriber must not run')
+    monkeypatch.setattr('collaborator_drive.media.capture_transcript',forbidden)
+    with pytest.raises(Uncertain):transcribe(Adapter(),'synthetic',['/operator/transcribe'])

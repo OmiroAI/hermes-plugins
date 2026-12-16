@@ -2,7 +2,7 @@
 from .registry import Uncertain
 from .guard import DOC
 
-FIELDS = ("id,name,mimeType,parents,trashed,driveId,inheritedPermissionsDisabled,"
+FIELDS = ("id,name,mimeType,parents,trashed,driveId,version,inheritedPermissionsDisabled,"
           "copyRequiresWriterPermission,contentRestrictions,downloadRestrictions,clientEncryptionDetails,capabilities(canEdit,canAddChildren,canListChildren,canDownload)")
 PERMISSIONS = ("nextPageToken,permissions(id,type,emailAddress,role,deleted,expirationTime,"
                "pendingOwner,view,permissionDetails,inheritedPermissionsDisabled)")
@@ -37,6 +37,28 @@ class GoogleDrive:
                                       fields="files(id)", pageSize=100).execute()
         return [item["id"] for item in page.get("files", [])]
 
+    def children_page(self, target, token=None):
+        return self.drive.files().list(q="'"+target+"' in parents and trashed = false",
+            fields="nextPageToken,files(id)",pageSize=100,pageToken=token).execute()
+
+    def media_info(self, target):
+        return self.drive.files().get(fileId=target,fields="size,videoMediaMetadata(durationMillis)").execute()
+
+    def create_job_document(self, parent, job_id, kind):
+        return self.drive.files().create(body={"name":kind+" — job "+job_id[:8],"mimeType":DOC,
+            "parents":[parent],"appProperties":{"scopedJob":job_id,"scopedOutput":kind}},fields="id").execute()["id"]
+
+    def find_job_documents(self, parent, job_id, kind):
+        # These identifiers are validated operator/job fields, not arbitrary query text.
+        import re
+        if not re.fullmatch(r"[a-f0-9]{32}",job_id) or kind not in {"transcripts","paper-edit"}:
+            raise Uncertain("Invalid job output identity.")
+        query=("'"+parent+"' in parents and trashed = false and appProperties has { key='scopedJob' and value='"+
+               job_id+"' } and appProperties has { key='scopedOutput' and value='"+kind+"' }")
+        result=self.drive.files().list(q=query,fields="nextPageToken,files(id)",pageSize=100).execute()
+        if result.get("nextPageToken"):raise Uncertain("Ambiguous job output lookup.")
+        return result.get("files",[])
+
     def download_media(self, target, path, limit):
         from googleapiclient.http import MediaIoBaseDownload
         size = self.drive.files().get(fileId=target, fields="size").execute().get("size")
@@ -53,10 +75,17 @@ class GoogleDrive:
     def document(self, target):
         return self.docs.documents().get(documentId=target).execute()
 
+    def structured_document(self, target):
+        return self.docs.documents().get(documentId=target, includeTabsContent=True).execute()
+
+    def batch_content(self, target, requests, revision):
+        return self.docs.documents().batchUpdate(documentId=target, body={
+            "requests": requests, "writeControl": {"requiredRevisionId": revision}}).execute()
+
     def read_text(self, target, mime):
         if mime != DOC:
             raise Uncertain("This reference adapter reads Google Docs only.")
-        return document_text(self.document(target))
+        return document_text(self.structured_document(target))
 
     def insert(self, target, text, revision, end=1):
         requests = []
@@ -72,25 +101,17 @@ class GoogleDrive:
 
 
 def document_text(document):
-    if len(document.get("tabs", [])) > 1 or not document.get("body"):
-        raise Uncertain("Unsupported document body/tabs.")
-    chunks = []
-    for node in document["body"].get("content", []):
-        if "table" in node or "tableOfContents" in node:
-            raise Uncertain("Rich structures need targeted editing.")
-        for element in node.get("paragraph", {}).get("elements", []):
-            if set(element) - {"startIndex", "endIndex", "textRun"}:
-                raise Uncertain("Unsupported document element.")
-            if set(element.get("textRun", {}).get("textStyle", {})) - {"bold", "italic", "underline"}:
-                raise Uncertain("Styled documents need targeted editing.")
-            chunks.append(element.get("textRun", {}).get("content", ""))
-    return "".join(chunks)
+    from .documents import extract_text
+    return extract_text(document)
 
 
 def require_plain_document(document):
     """Whole-body replacement must not silently strip formatting or suggestions."""
-    document_text(document)
+    if document.get("tabs") or not document.get("body"):
+        raise Uncertain("Use targeted content editing for document tabs.")
     for node in document["body"].get("content", []):
+        if "table" in node or "tableOfContents" in node:
+            raise Uncertain("Use targeted content editing for rich structures.")
         if "sectionBreak" in node and node.get("startIndex", 0) != 0:
             raise Uncertain("Multiple document sections need targeted editing.")
         paragraph = node.get("paragraph", {})
@@ -100,6 +121,8 @@ def require_plain_document(document):
         if set(style) - {"namedStyleType", "direction"} or style.get("namedStyleType", "NORMAL_TEXT") != "NORMAL_TEXT":
             raise Uncertain("Paragraph formatting needs targeted editing.")
         for element in paragraph.get("elements", []):
+            if set(element) - {"startIndex", "endIndex", "textRun"}:
+                raise Uncertain("Use targeted content editing for rich elements.")
             run = element.get("textRun", {})
             if run.get("textStyle") or set(run) - {"content", "textStyle"}:
                 raise Uncertain("Formatted/suggested text needs targeted editing.")

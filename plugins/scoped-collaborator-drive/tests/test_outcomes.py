@@ -71,7 +71,7 @@ def test_attempted_mutation_failure_warns_and_is_not_replayed(registry, source, 
 def test_noops_do_not_claim_completion_in_group(registry, source, drive, tmp_path):
     tmp_path.chmod(0o700);source['chat_type']='group'
     result=gate.dispatch(frame(source),lambda:registry,{},tmp_path,lambda:drive,lambda *args:'done')
-    assert result['reply'].startswith('No verified Drive result')
+    assert result == {'decision': 'deny'}
 
 
 @pytest.mark.parametrize('has_access', [True, False])
@@ -128,3 +128,26 @@ def test_invalid_quote_stops_before_drive(registry,source,tmp_path,quote):
     def forbidden():raise AssertionError('Drive must not be constructed')
     result=gate.dispatch(request,lambda:registry,{},tmp_path,forbidden)
     assert 'outside your approved scope' in result['reply']
+
+
+@pytest.mark.parametrize('actor', ['collaborator-test', 'unknown-test'])
+def test_group_chatter_stops_before_drive_or_worker(registry,source,tmp_path,actor):
+    source.update(user_id=actor,chat_type='group')
+    request=frame(source,'ordinary group chatter')
+    request['reply_expected']=False
+    def forbidden():raise AssertionError('No Drive/model call for chatter')
+    assert gate.dispatch(request,lambda:registry,{},tmp_path,forbidden)=={'decision':'deny'}
+
+
+@pytest.mark.parametrize('addressed',[True,False])
+def test_trusted_founder_passthrough_unchanged(registry,source,tmp_path,addressed):
+    source.update(user_id='owner-test',chat_type='group',chat_id='trusted-test')
+    request=frame(source);request['reply_expected']=addressed
+    assert gate.dispatch(request,lambda:registry,{},tmp_path)=={'decision':'allow'}
+
+
+def test_dm_false_hint_does_not_silence_explicit_request(registry,source,drive,tmp_path):
+    tmp_path.chmod(0o700)
+    request=frame(source);request['reply_expected']=False
+    result=gate.dispatch(request,lambda:registry,{},tmp_path,lambda:drive,lambda *args:'Clarify the task')
+    assert result['reply']=='Clarify the task'

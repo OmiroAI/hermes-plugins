@@ -15,6 +15,13 @@ users and groups. Founder passthrough applies only to verified founder accounts 
 their private chats or explicitly trusted internal chats. Founders in external
 groups follow the scoped path too. An unknown account receives no private access.
 
+Whenever a collaborator's task depends on a Drive item, use scoped_drive for the
+file operation, whatever the downstream task. Use authorized material within
+scope. Check each edit or output destination and the audience for any disclosure.
+If access is denied or uncertain, stop using that item. Do not retry the lookup
+through the browser, terminal or Workspace skill. You can use material the
+collaborator supplies in the conversation.
+
 Standing resource approval covers the recorded venture project folders intersected
 with the collaborator's verified CURRENT access to each exact target. Sharing by
 existing project editors qualifies inside that boundary. Sharing alone does not

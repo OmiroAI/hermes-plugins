@@ -12,6 +12,8 @@ from .outcomes import PriorMutation
 OPERATIONS = {
     "inspect": "read",
     "read_text": "read",
+    "read_doc": "read",
+    "edit_doc": "edit",
     "list_folder": "read",
     "transcribe": "read",
     "create_draft": "create",
@@ -75,7 +77,7 @@ class Executor:
             raise Denied("Unsupported operation.")
         if not isinstance(body, str) or len(body) > 120000:
             raise Denied("Invalid body.")
-        if op in {"create_draft", "replace_doc"} and action not in {
+        if op in {"create_draft", "replace_doc", "edit_doc"} and action not in {
             "paper_edit",
             "draft",
         }:
@@ -83,6 +85,8 @@ class Executor:
         if op == "transcribe" and action != "transcription":
             raise Denied("Transcription approval is required.")
         item = self.check(target, action, OPERATIONS[op])
+        if op == "edit_doc":
+            return self._edit_content(target, action, body, item)
         if OPERATIONS[op] == "read":
             return self._read(op, target, action, item)
         return self._write(op, target, action, body, item)
@@ -112,7 +116,16 @@ class Executor:
             self.sources[target] = action
             result = transcribe(self.adapter, target, self.config.get("transcriber_command"),
                                 self.config.get("ffmpeg_path", "/usr/bin/ffmpeg"),
-                                self.config.get("max_media_bytes", 200_000_000))
+                                self.config.get("max_media_bytes", 200_000_000),
+                                self.config.get("transcriber_timeout_seconds", 600))
+            self.recheck()
+            return result
+        if op == "read_doc":
+            if item["mimeType"] != DOC:
+                raise Denied("Document content operations require a Google Doc.")
+            from .documents import bounded_document
+            result = bounded_document(self.adapter.structured_document(target))
+            self.sources[target] = action
             self.recheck()
             return result
         if op == "read_text":
@@ -157,3 +170,29 @@ class Executor:
         self.drafts.append((target, action))
         self.recheck()
         return {"document_id": target, "status": "verified"}
+
+    def _edit_content(self, target, action, body, item):
+        from .documents import content_batch, imported_sources
+        if item["mimeType"] != DOC:
+            raise Denied("Document content operations require a Google Doc.")
+        revision, requests = content_batch(body)
+        document = self.adapter.structured_document(target)
+        if document.get("revisionId") != revision:
+            raise Uncertain("Document changed; read the current revision before editing.")
+        for source in imported_sources(requests):
+            self.check(source, action, "read")
+            self.sources[source] = action
+        self.recheck()
+        self.check(target, action, "edit")
+        self._mark_write()
+        self._start_write()
+        result = self.adapter.batch_content(target, requests, revision)
+        if not isinstance(result, dict) or result.get("documentId") != target:
+            raise Uncertain("Content update result could not be verified.")
+        self.check(target, action, "read")
+        updated = self.adapter.structured_document(target)
+        if not updated.get("revisionId"):
+            raise Uncertain("Updated document revision unavailable.")
+        self.drafts.append((target, action))
+        self.recheck()
+        return {"document_id": target, "status": "api_confirmed", "revision_id": updated["revisionId"]}

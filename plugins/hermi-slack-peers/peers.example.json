@@ -1,0 +1,22 @@
+{
+  "enabled": false,
+  "workspace": "TEAM_ID",
+  "self": "ASSISTANT_USER_ID",
+  "channels": {"CHANNEL_ID": "example-lab"},
+  "max_hops": 4,
+  "max_events": 20,
+  "window_seconds": 300,
+  "cooldown_seconds": 600,
+  "provider": "local-provider",
+  "provider_url": "http://127.0.0.1:8000/v1",
+  "model": "local-model",
+  "agents": {
+    "PEER_USER_ID": {
+      "name": "Example peer",
+      "role": "Review test results",
+      "bot_id": "PEER_BOT_ID",
+      "app_id": "PEER_APP_ID",
+      "channels": ["CHANNEL_ID"]
+    }
+  }
+}
