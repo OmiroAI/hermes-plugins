@@ -15,10 +15,12 @@ from .outcomes import failure, WriteUncertain
 PAUSED = "The scoped service did not return a verified result. Work is paused; check request status before retrying."
 
 
-def handle(frame, loader, config, state_dir, adapter_factory=GoogleDrive, worker=respond):
+def handle(frame, loader, config, state_dir, adapter_factory=GoogleDrive, worker=respond, background=None):
     required = {"version", "kind", "source", "text", "message_id"}
-    if not isinstance(frame, dict) or not required <= set(frame) or set(frame) - required - {"reply_to_text"} or frame["version"] != 1:
+    if not isinstance(frame, dict) or not required <= set(frame) or set(frame) - required - {"reply_to_text", "reply_expected"} or frame["version"] != 1:
         raise registry.Denied("Invalid envelope.")
+    if "reply_expected" in frame and type(frame["reply_expected"]) is not bool:
+        raise registry.Denied("Invalid reply expectation.")
     current = loader()
     source = frame["source"]
     if not isinstance(source, dict) or not source.get("user_id"):
@@ -26,6 +28,8 @@ def handle(frame, loader, config, state_dir, adapter_factory=GoogleDrive, worker
     if registry.founder_context(current, source):
         return {"decision": "allow"}
     if frame["kind"] != "message":
+        return {"decision": "deny"}
+    if source.get("chat_type") in {"group", "supergroup"} and frame.get("reply_expected") is False:
         return {"decision": "deny"}
     text = frame["text"]
     matches = registry.effective_grants(current,source)
@@ -55,6 +59,10 @@ def handle(frame, loader, config, state_dir, adapter_factory=GoogleDrive, worker
     info = os.stat(state_dir)
     if not stat.S_ISDIR(info.st_mode) or info.st_mode & 0o077:
         raise registry.Uncertain("Worker state directory must be private.")
+    if background is not None and config.get("background_jobs") is True:
+        verdict = background(source, venture, text, frame["message_id"], entry)
+        if verdict is not None:
+            return verdict
     import fcntl  # POSIX reference worker; no unsupported locking fallback
     key = hashlib.sha256(json.dumps([source.get("platform"), source["user_id"]]).encode()).hexdigest()
     with (Path(state_dir) / ("lock-" + key)).open("a") as lock:
@@ -66,8 +74,10 @@ def handle(frame, loader, config, state_dir, adapter_factory=GoogleDrive, worker
             result = worker(text, executor, request_config)
             executor.recheck()
             if source.get("chat_type") not in {"private", "dm"}:
+                if not executor.sources and not executor.drafts:
+                    return {"decision": "deny"}
                 links = ["https://docs.google.com/document/d/" + target for target, _ in executor.drafts]
-                result = "\n".join(links) if links else ("Scoped read-only work completed. Private source text is withheld in this group." if executor.sources else "No verified Drive result is available. Provide a project link and an approved action.")
+                result = "\n".join(links) if links else "Scoped read-only work completed. Private source text is withheld in this group."
             if not isinstance(result, str) or not result.strip() or len(result) > 16000:
                 raise registry.Uncertain("Invalid worker response.")
             return {"decision": "deny", "reply": result}

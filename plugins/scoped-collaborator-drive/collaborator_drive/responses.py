@@ -1,14 +1,15 @@
 """Bounded Responses API transport; only the same scoped Drive tool is exposed."""
 import json
 from .registry import Denied, Uncertain
+from .outcomes import BudgetExceeded
 
 
 def respond_responses(text, executor, config, client):
-    from .worker import scoped_tool, instructions
+    from .worker import scoped_tool, instructions, MAX_ROUNDS, MAX_CALLS_PER_ROUND
     function = scoped_tool(config)["function"]
     tool = {"type": "function", **function}
     items = [{"role": "user", "content": text}]
-    for _ in range(8):
+    for _ in range(MAX_ROUNDS):
         stream = client.responses.create(model=config["model"], instructions=instructions(config),
             input=items, tools=[tool], tool_choice="auto", store=False, stream=True)
         response = None
@@ -31,12 +32,12 @@ def respond_responses(text, executor, config, client):
             text = "".join(part.get("text", "") for item in output if item.get("type") == "message"
                            for part in item.get("content", []) if part.get("type") == "output_text")
             return text or "No result."
-        if len(calls) > 4:
-            raise Uncertain("Tool budget exceeded.")
+        if len(calls) > MAX_CALLS_PER_ROUND:
+            raise BudgetExceeded("Tool budget exceeded.")
         items.extend(output)
         for call in calls:
             if call.get("name") != "scoped_drive":
                 raise Denied("Unknown tool.")
             value = executor.execute(json.loads(call["arguments"]))
             items.append({"type": "function_call_output", "call_id": call["call_id"], "output": json.dumps(value)})
-    raise Uncertain("Request budget exceeded.")
+    raise BudgetExceeded("Request budget exceeded.")

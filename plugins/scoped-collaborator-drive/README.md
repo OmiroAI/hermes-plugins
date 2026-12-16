@@ -110,8 +110,8 @@ With several grants the request is explicit:
 
 The model receives no founder prompt, SOUL, history, memory, MCP, shell, browser,
 plugins or delegation tools. Its only tool dispatches `inspect`, `list_folder`, `read_text`, `transcribe`,
-`create_draft` and `replace_doc`. Source access is rechecked before delivery and
-mutation. Replacement requires a fresh revision and plain Google Doc body; every
+`read_doc`, `create_draft` and `edit_doc`. Source access is rechecked before delivery and
+mutation. Content editing requires a fresh revision and native Docs content requests; every
 write requires exact text readback. A durable per-message attempt marker permits
 one write and prevents blind retries after an ambiguous API result or timeout.
 Operators inspect any attempted mutation before starting a new request. State
@@ -141,7 +141,7 @@ published write audiences pause to avoid implicit publication. A current ACL che
 using the agent's credential is **not collaborator impersonation** and cannot prove
 all contextual Google restrictions; check/use are separate non-atomic requests.
 
-This public adapter reads/edits plain Google Docs and lists up to 100 verified
+This public adapter reads styled/tabbed Google Docs, applies targeted content edits, and lists up to 100 verified
 children. Optional local transcription defaults to a 200 MB download budget and
 processes the first 15 minutes. Set the operator-owned `max_media_bytes` positive
 integer in worker.json to raise the per-file budget (for example, `2000000000`
@@ -244,3 +244,58 @@ private source text stays withheld. The core's unavailable-command fallback is
 neutral because it cannot establish whether a remote mutation happened; inspect
 request status/records before retrying. These records do not make API operations
 atomic, and cannot establish remote completion after a process crash.
+
+The bounded worker allows sixteen model rounds and eight tool calls per round.
+Calls execute sequentially and each still passes current scope checks. Oversized
+batches are rejected before execution; exhausted budgets return a specific safe
+processing-limit response. Start transcription with one video per request. These
+limits do not change deployment deadlines, media limits, or the one-mutation rule.
+
+
+`read_text` extracts text from styled paragraphs, tables, nested tabs, headers,
+footers and footnotes. `read_doc` returns indexed document structure and revision
+for editing (bounded to 120 KB). `edit_doc` takes a JSON `body` containing
+`revision_id` and up to 100 native Docs content `requests`. These requests support
+text, styles, tables, sections, tabs, named ranges and other API content features;
+they are sent to the already-authorized document with `requiredRevisionId`.
+The API confirms the atomic batch and the adapter checks access and reads the
+updated revision. This is API confirmation, not a visual quality assessment.
+
+Permission changes, file deletion, publication and comment notifications are not
+content requests exposed by this tool. Imported images/rich links must identify
+another approved Drive source and pass fresh read checks; arbitrary private URLs
+are not a scope bypass. Google still imposes its API limits and image-fetch rules.
+The legacy `replace_doc` implementation remains for older callers but is no longer
+advertised to the model: it must not flatten formatted documents to edit text.
+
+### Optional persistent media jobs
+
+An operator can inject a `background` intake handler into `gate.handle`/`dispatch`
+and explicitly enable the boolean `background_jobs` setting. The callback runs only
+after identity, chat and venture authorization. It may return a bounded denial/reply
+for queued work or `None` to use the existing inline worker. Unknown senders and
+unaddressed observed group messages do not reach it. The stock CLI does not enable
+background processing by itself.
+
+`job_store`, `job_intake`, `job_runner` and `job_model` supply a host-independent
+reference implementation. The host owns scheduling, credentials, model clients and
+transport delivery. Each durable step reloads the grant and checks current resource
+access. The planner has read-only tools; speech transcription and summaries are
+checkpointed separately. Google Doc output uses revision checks and durable write
+intents. After interruption a write is reconciled by reading its expected result,
+never blindly replayed. Files with missing/changing versions or uncertain access
+pause. Group delivery must contain only safe status/counts and reauthorized output
+links; never send the private brief, source text, model output or saved history.
+
+A deployment needs a private persistent store (0700 directories, 0600 artifacts),
+a single supervised runner, bounded subprocess deadlines, and a fixed original
+reply destination. The host must test its supervisor, credential integration and
+non-sending gateway path before activation. Synthetic tests cover checkpoint and
+write recovery; they do not establish live Drive mutation behavior. No service,
+credentials, fleet addresses or production registry is included in this package.
+
+Jobs have stable two-word display names, such as `Maple Fox`. Use `job status Maple Fox`,
+`job resume Maple Fox`, or `job clarify Maple Fox: exact folder name`. Internal IDs
+remain valid references and checkpoint keys. Name resolution happens only after
+scope/ownership filtering; names do not grant access. New collisions in the same
+chat and venture receive a numeric suffix. Ambiguous legacy names fail closed.

@@ -2,6 +2,10 @@
 from .registry import Denied, Uncertain, MissingGrant, AmbiguousVenture, PermissionUncertain
 
 
+class BudgetExceeded(Uncertain):
+    """The bounded worker exhausted its call or round allowance."""
+
+
 class WriteUncertain(Uncertain):
     """A mutation API was invoked but the request did not finish successfully."""
 
@@ -15,6 +19,8 @@ def failure(exc):
         text = "A Drive write was attempted, but its final result could not be verified. Work is paused; verify the destination before retrying."
     elif isinstance(exc, PriorMutation):
         text = "This message has a prior mutation record and was not replayed. Check that record before submitting another request."
+    elif isinstance(exc, BudgetExceeded):
+        text = "The scoped request exceeded its processing limit. Work is paused. No Drive write was attempted."
     elif isinstance(exc, MissingGrant):
         text = "No active scoped grant matches your account and this chat. Ask a verified founder to approve the venture scope."
     elif isinstance(exc, AmbiguousVenture):
