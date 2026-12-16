@@ -233,6 +233,12 @@ def control_step(job,store,loader):
         if not can_manage(job,actor,job['venture'],entry):raise Denied('Clarifier no longer has job authority.')
         validated=clarification_control(job,actor,control['text'])
         clarification='Folder clarification from the authorized requester:\n'+validated['text']
+        if job['phase']=='inventory':
+            # Selecting a plan cleared the planner conversation. Restore the original request.
+            job['phase']='plan'
+            job['messages']=[{'role':'user','content':job['brief']}]
+            for key in ('plan','seen','omitted'):
+                job.pop(key,None)
         job['brief']+='\n\n'+clarification
         job['messages'].append({'role':'user','content':clarification})
         job['pending']=[];job['rounds']=0;job['status']='queued';job['error']=None;job['attempts']=0

@@ -49,10 +49,15 @@ def resolve_job(visible,reference):
     return found[0]
 
 
+def awaiting_clarification(job):
+    empty_inventory=(job['phase']=='inventory' and job['inventory']==[] and job['media']==[])
+    return (job['status']=='paused' and (job['phase']=='plan' or empty_inventory)
+            and (job.get('error') or {}).get('code')=='needs_input'
+            and not job.get('intent') and not job.get('outputs'))
+
+
 def clarification_control(job, source, text):
-    if (job['status']!='paused' or job['phase']!='plan'
-            or (job.get('error') or {}).get('code')!='needs_input'
-            or job.get('intent') or job.get('outputs')):
+    if not awaiting_clarification(job):
         raise Denied('This job cannot accept a planning clarification.')
     if not isinstance(text,str) or not text.strip() or len(text)>4000 or len(job['brief'])+len(text)>119000:
         raise Denied('Invalid folder clarification.')
@@ -96,8 +101,7 @@ def intake(store, source, venture, text, message_id, entry, classify):
             return {'decision':'deny','reply':'This job has an uncertain write. Use job reconcile before resuming.'}
         atomic_json(store.directory(job['id'])/'control.json',{'action':action})
         return {'decision':'deny','reply':f"Job {display_name(job)}: {action} requested."}
-    waiting=[j for j in visible if j['status']=='paused' and j['phase']=='plan'
-             and (j.get('error') or {}).get('code')=='needs_input' and not j.get('intent') and not j.get('outputs')]
+    waiting=[j for j in visible if awaiting_clarification(j)]
     classify_text=json.dumps({'current_message':text,'awaiting_folder_clarification':True}) if waiting else text
     kind=classify(classify_text)
     if kind=='clarification':

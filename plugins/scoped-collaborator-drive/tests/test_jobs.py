@@ -278,3 +278,28 @@ def test_ambiguous_folder_reply_does_not_choose_another_job(registry,source,tmp_
     result=intake(store,source,'test-project','003_Event','reply',registry['collaborators'][0],lambda text:'clarification')
     assert 'identify the paused job' in result['reply']
     assert not any(store.directory(j['id']).joinpath('control.json').exists() for j in (job,other))
+
+
+@pytest.mark.parametrize('explicit',[True,False])
+def test_empty_inventory_clarification_replans_same_job(registry,source,tmp_path,transcriptions,explicit):
+    store,job=make(tmp_path,source)
+    drive=JobDrive()
+    drive.children_page=lambda target,token=None:{'files':[]}
+    paused=complete(store,job,registry,drive)
+    assert paused['status']=='paused' and paused['error']['code']=='needs_input'
+
+    def classify(value):
+        assert json.loads(value)['awaiting_folder_clarification']
+        return 'clarification'
+
+    text='003_Event'
+    if explicit:text='job clarify '+job['id']+' '+text
+    reply=intake(store,source,'test-project',text,'reply',registry['collaborators'][0],classify)
+    assert 'attached the folder clarification' in reply['reply']
+    resumed=tick(store,job,registry,JobDrive())
+    assert resumed['phase']=='plan' and resumed['pending']
+    assert resumed['messages'][0]=={'role':'user','content':job['brief']}
+    assert '003_Event' in resumed['messages'][1]['content']
+    assert 'plan' not in resumed and not resumed.get('seen')
+    assert complete(store,job,registry,JobDrive())['status']=='complete'
+    assert len(store.list_jobs())==1 and len(transcriptions)==2

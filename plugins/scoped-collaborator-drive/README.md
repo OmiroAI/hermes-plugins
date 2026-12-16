@@ -111,8 +111,9 @@ With several grants the request is explicit:
 The model receives no founder prompt, SOUL, history, memory, MCP, shell, browser,
 plugins or delegation tools. Its only tool dispatches `inspect`, `list_folder`, `read_text`, `transcribe`,
 `read_doc`, `create_draft` and `edit_doc`. Source access is rechecked before delivery and
-mutation. Content editing requires a fresh revision and native Docs content requests; every
-write requires exact text readback. A durable per-message attempt marker permits
+mutation. Draft creation checks the text after writing. For native Docs edits,
+the worker requires a fresh revision, confirms the batch response and reads
+the updated revision. A durable per-message attempt marker permits
 one write and prevents blind retries after an ambiguous API result or timeout.
 Operators inspect any attempted mutation before starting a new request. State
 must persist across restarts; don't auto-clean attempt markers. Sender locks
@@ -143,7 +144,8 @@ all contextual Google restrictions; check/use are separate non-atomic requests.
 
 This public adapter reads styled/tabbed Google Docs, applies targeted content edits, and lists up to 100 verified
 children. Optional local transcription defaults to a 200 MB download budget and
-processes the first 15 minutes. Set the operator-owned `max_media_bytes` positive
+rejects files longer than 15 minutes after probing duration with ffprobe.
+Set the operator-owned `max_media_bytes` positive
 integer in worker.json to raise the per-file budget (for example, `2000000000`
 for 2 GB). This changes a processing budget, never the approved resource scope or
 current-access requirement. Files are temporary and handled individually; a larger
@@ -156,9 +158,8 @@ and may name an operator-vetted absolute decoder path. The decoder permits only
 local file/pipe protocols and selected media formats; decoder and transcriber get
 a minimal environment without API secrets. Missing adapter/decoder, oversized media,
 invalid output or any uncertainty pauses. Transcription quality and media formats
-require deployment testing. Visual frame review, rich/multi-tab editing and
-arbitrary file extraction are unsupported; recorded approval does not implement
-an adapter. The model's interpretation of "explicitly requested", semantic
+require deployment testing. Visual frame review and arbitrary file extraction are unsupported.
+The model's interpretation of "explicitly requested", semantic
 venture relevance and editorial quality remain instructions/human review, not
 reliable deterministic authorization. Grant approval provenance is recorded, not
 cryptographically verified. No reliable sandbox claim is made.
@@ -295,7 +296,9 @@ write recovery; they do not establish live Drive mutation behavior. No service,
 credentials, fleet addresses or production registry is included in this package.
 
 Jobs have stable two-word display names, such as `Maple Fox`. Use `job status Maple Fox`,
-`job resume Maple Fox`, or `job clarify Maple Fox: exact folder name`. Internal IDs
+`job resume Maple Fox`, or `job clarify Maple Fox: exact folder name`. If a folder scan finds
+no eligible media, clarify the folder to restart planning on the same job with
+the original request and fresh access checks. Internal IDs
 remain valid references and checkpoint keys. Name resolution happens only after
 scope/ownership filtering; names do not grant access. New collisions in the same
 chat and venture receive a numeric suffix. Ambiguous legacy names fail closed.
