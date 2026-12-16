@@ -1,0 +1,6 @@
+name: hermi-slack-peers
+version: 1.0.0
+manifest_version: 1
+api_version: 1
+license: MIT
+description: Restricted, tool-free internal Slack agent discussions using the existing Slack Bolt connection.

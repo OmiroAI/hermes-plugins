@@ -1,0 +1,9 @@
+{
+  "workspace": "TEAM_ID",
+  "self": "ASSISTANT_USER_ID",
+  "operators": [],
+  "internal_users": [],
+  "cross_read_channels": [],
+  "aliases": {},
+  "pinned": {}
+}

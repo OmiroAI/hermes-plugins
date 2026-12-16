@@ -5,3 +5,11 @@ __pycache__/
 .coverage
 htmlcov/
 .DS_Store
+
+# Per-installation Slack policy, state and local stop switch
+peers.json
+slack-access.json
+slack-peer-state/
+slack-reports/
+STOP
+.ruff_cache/

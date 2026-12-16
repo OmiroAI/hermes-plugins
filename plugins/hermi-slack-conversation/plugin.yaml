@@ -1,0 +1,8 @@
+name: hermi-slack-conversation
+version: 1.0.0
+manifest_version: 1
+api_version: 1
+description: Slack DM anchors, passive applause and long-form Markdown fallback for Hermi.
+provides_hooks:
+  - pre_gateway_dispatch
+  - transform_llm_output
