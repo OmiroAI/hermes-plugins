@@ -354,7 +354,7 @@ class Ops:
             )
         return m
 
-    def verifyfile(self, fid, expected, ts=None, root=None):
+    def verifyfile(self, fid, expected, ts=None, root=None, *, posted=False):
         require(re.fullmatch("F[A-Z0-9]+", fid), "File ID required.")
         f = self.api.files_info(file=fid)["file"]
         require(
@@ -404,9 +404,15 @@ class Ops:
                 require(n <= f["size"], "Unexpected download size.")
                 h.update(part)
         require(n == f["size"] and h.hexdigest() == expected, "File content mismatch.")
-        return dict(
+        receipt = dict(
             self.row(m), file_id=fid, file_sha256=expected, bytes=n, verified=True
         )
+
+        if posted and root:
+            from thread_context import mirror_verified
+
+            return mirror_verified(self.ch, root, m, receipt)
+        return receipt
 
     def replacement(self, r, original):
         ts = stamp(r["ts"])
@@ -512,7 +518,7 @@ class Ops:
                     initial_comment=caption,
                 )
                 fid = upload["files"][0]["id"]
-                result = self.verifyfile(fid, sha, root=root)
+                result = self.verifyfile(fid, sha, root=root, posted=True)
                 require(
                     result["root"] == (root or result["ts"]),
                     "Unexpected attachment destination.",
@@ -541,7 +547,12 @@ class Ops:
                 self.owned(m) and (m.get("thread_ts") or ts) == (root or ts),
                 "Post routing or ownership mismatch.",
             )
-            return dict(self.row(m, True), exact_text=m.get("text") == text)
+            receipt = dict(self.row(m, True), exact_text=m.get("text") == text)
+            if root:
+                from thread_context import mirror_verified
+
+                return mirror_verified(self.ch, root, m, receipt)
+            return receipt
         if op in ("add", "remove"):
             name = r["emoji"]
             require(re.fullmatch("[a-z0-9_+-]{1,64}", name), "Use a Slack emoji name.")

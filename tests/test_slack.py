@@ -255,3 +255,55 @@ def test_peer_gate_and_human_resumption(home, monkeypatch):
         assert listener.review.await_count == 2
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("success", [True, False, "error"])
+def test_verified_thread_context(ops, monkeypatch, success):
+    mirror = Mock(return_value=success)
+    if success == "error":
+        mirror.side_effect = RuntimeError("unavailable")
+    monkeypatch.setitem(sys.modules, "gateway.mirror", NS(mirror_to_session=mirror))
+    monkeypatch.setitem(
+        sys.modules, "thread_context", module(SKILL / "thread_context.py")
+    )
+    monkeypatch.setenv("HERMES_SESSION_ACTOR_ID", "operator")
+    root = "1700000000.000001"
+    ts = "1700000001.000001"
+    client = ops.Ops.__new__(ops.Ops)
+    client.me, client.who, client.show = "me", {"bot_id": "bot"}, False
+    client.ch, client.source, client.link_ts = "b", "a", None
+    client.api = Mock()
+    client.api.chat_postMessage.return_value = dict(channel="b", ts=ts)
+    client.exact = Mock(
+        side_effect=[
+            dict(ts=root),
+            dict(ts=ts, thread_ts=root, text="Delivered", user="me", bot_id="bot"),
+        ]
+    )
+    result = client.run(dict(action="post", channel="b", root=root, text="Delivered"))
+    assert result["mirrored"] is (success is True)
+    assert result["ts"] == ts
+    client.api.chat_postMessage.assert_called_once()
+    mirror.assert_called_once_with(
+        "slack",
+        "b",
+        "Delivered",
+        thread_id=root,
+        source_label="slack",
+        user_id="operator",
+    )
+
+
+def test_unconfirmed_and_file_context(home, monkeypatch):
+    mirror = Mock(return_value=True)
+    monkeypatch.setitem(sys.modules, "gateway.mirror", NS(mirror_to_session=mirror))
+    sync = module(SKILL / "thread_context.py").mirror_verified
+    msg = dict(ts="2", thread_ts="1", text="SENSITIVE", channel="b")
+    receipt = dict(
+        ts="2", root="1", own=True, verified=True, files=["F1"], file_id="F1"
+    )
+    for updates in [dict(own=False), dict(root="3"), dict(ts="3")]:
+        assert not sync("b", "1", msg, {**receipt, **updates})["mirrored"]
+    mirror.assert_not_called()
+    assert sync("b", "1", msg, receipt)["mirrored"]
+    assert mirror.call_args.args == ("slack", "b", "[redacted]\n[Slack attachment F1]")

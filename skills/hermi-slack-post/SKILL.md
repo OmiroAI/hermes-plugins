@@ -42,3 +42,7 @@ Recheck each original individually. Supply the original text digest and a separa
 ```
 
 For a file replacement use ts, file_id and file_sha256 in replacement. Do not remove discussions. Checking for replies and deleting are separate Slack requests, so a new reply can race deletion. Verify the final state and preserve the evidence. On any uncertainty, stop and check the destination before retrying.
+
+### Thread continuity
+
+For authorized cross-thread deliveries include a useful text summary, also when uploading a file. After verification the helper mirrors the delivered text or caption and attachment reference into the matching open Hermes thread. Only the visible Slack content belongs there. Never copy private source history. A false `mirrored` flag means the session update was unconfirmed. The Slack delivery still succeeded. Never resend to fix context. Confirm the destination with `thread` when context is incomplete. A new session can retrieve the discussion from Slack on its first reply.
